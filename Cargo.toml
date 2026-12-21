@@ -1,0 +1,16 @@
+[package]
+name = "chinese_lunar_wasm"
+version = "0.1.0"
+edition = "2021"
+description = "WebAssembly UDFs for Chinese lunar calendar conversion in ClickHouse"
+license = "Apache-2.0"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true
