@@ -77,6 +77,8 @@ const WEEKDAYS: [&str; 7] = [
     "星期日",
 ];
 
+const MOON_PHASES: [&str; 8] = ["🌑", "🌒", "🌓", "🌔", "🌕", "🌖", "🌗", "🌘"];
+
 fn push_str(out: &mut Vec<u8>, value: &str) {
     out.extend_from_slice(value.as_bytes());
 }
@@ -194,6 +196,21 @@ fn push_zodiac(out: &mut Vec<u8>, year: u16, locale: Locale) {
     push_str(out, names[index]);
 }
 
+fn moon_phase_index(day: u8) -> usize {
+    match day {
+        1 => 0,
+        2..=6 => 1,
+        7..=8 => 2,
+        9..=14 => 3,
+        15..=16 => 4,
+        17..=21 => 5,
+        22..=23 => 6,
+        24..=29 => 7,
+        30 => 0,
+        _ => 0,
+    }
+}
+
 fn append_lunar_specifier(
     out: &mut Vec<u8>,
     spec: u8,
@@ -220,6 +237,7 @@ fn append_lunar_specifier(
         b'd' => push_arabic(out, date.day as u32),
         b'G' => push_ganzhi_year(out, date.year),
         b'Z' => push_zodiac(out, date.year, locale),
+        b'P' => push_str(out, MOON_PHASES[moon_phase_index(date.day)]),
         _ => return Err("unknown format specifier"),
     }
     Ok(())
@@ -271,7 +289,7 @@ fn is_conditional_delimiter(byte: u8) -> bool {
 fn is_lunar_spec(spec: u8) -> bool {
     matches!(
         spec,
-        b'Y' | b'y' | b'M' | b'm' | b'L' | b'D' | b'd' | b'G' | b'Z' | b'T'
+        b'Y' | b'y' | b'M' | b'm' | b'L' | b'D' | b'd' | b'G' | b'Z' | b'T' | b'P'
     )
 }
 
@@ -648,6 +666,32 @@ mod tests {
             fmt(term_date, "%lbM/%lbT/节气///大/", Locale::Simplified),
             "节气"
         );
+    }
+
+    #[test]
+    fn moon_phase_formats() {
+        let expected = [
+            (1, "🌑"),
+            (2, "🌒"),
+            (6, "🌒"),
+            (7, "🌓"),
+            (8, "🌓"),
+            (9, "🌔"),
+            (15, "🌕"),
+            (16, "🌕"),
+            (17, "🌖"),
+            (22, "🌗"),
+            (23, "🌗"),
+            (24, "🌘"),
+            (29, "🌘"),
+            (30, "🌑"),
+        ];
+        for (day, phase) in expected {
+            assert_eq!(
+                fmt(lunar(2025, 1, day, false), "%lP", Locale::Simplified),
+                phase
+            );
+        }
     }
 
     #[test]

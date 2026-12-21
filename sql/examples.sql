@@ -100,3 +100,6 @@ SELECT formatChineseLunarDate(toDate32('2025-01-29'), '%lY%zh-Hant%lM');
 
 SELECT formatChineseLunarDate(toDate32('2025-01-29'), '%gY-%gm-%gd %gA');
 -- 2025-1-29 星期三
+
+SELECT formatChineseLunarDate(toDate32('2025-02-12'), '%lY年%lM%lD %lP');
+-- 二〇二五年正月十五 🌕

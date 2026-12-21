@@ -295,6 +295,13 @@ function formatRows(rows) {
     { day: dayNumber(2023, 3, 22), format: "%lbM/%lbD|是|否|/不是/" },
     { day: dayNumber(2023, 3, 22), format: "%lbM/大/%lbD/是/否//" },
     { day: dayNumber(2025, 2, 3), format: "%lbM/%lbT/节气///大/" },
+    { day: dayNumber(2025, 1, 29), format: "%lP" },
+    { day: dayNumber(2025, 2, 3), format: "%lP" },
+    { day: dayNumber(2025, 2, 4), format: "%lP" },
+    { day: dayNumber(2025, 2, 12), format: "%lP" },
+    { day: dayNumber(2025, 2, 19), format: "%lP" },
+    { day: dayNumber(2025, 2, 26), format: "%lP" },
+    { day: dayNumber(2025, 2, 27), format: "%lP" },
   ]);
   checkEqual(result, [
     "二〇二五年正月初一",
@@ -342,6 +349,13 @@ function formatRows(rows) {
     "不是",
     "否",
     "节气",
+    "🌑",
+    "🌒",
+    "🌓",
+    "🌕",
+    "🌗",
+    "🌘",
+    "🌑",
   ], "format_lunar examples");
 }
 

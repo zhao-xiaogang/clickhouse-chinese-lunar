@@ -153,6 +153,7 @@ formatChineseLunarDate(
 | `%lG` | 年干支 | 乙巳 |
 | `%lZ` | 生肖 | 蛇 |
 | `%lT` | 节气名（仅节气日输出，否则为空） | 立春、惊蛰 |
+| `%lP` | 月相 emoji（按农历日近似） | 🌑、🌓、🌕 |
 | `%lbM<d>大月<d>小月<d>` | 大月输出第一个文本，小月输出第二个文本 | 大月 / 小月 |
 | `%lbD<d>不确定<d><d>` | `is_lunar_uncertain=true` 输出第一个文本，否则输出第二个文本 | 不确定 / `''` |
 | `%lbS<d>可能是<d><d>` | `is_solar_term_uncertain=true` 输出第一个文本，否则输出第二个文本 | 可能是 / `''` |
@@ -174,6 +175,20 @@ formatChineseLunarDate(
 - `%lbB` 判断农历日是否为初一（day == 1）；
 - `%lbE` 判断是否为农历当月最后一天（大月第 30 天，小月第 29 天）；
 - `%lbT` 判断当天是否为二十四节气之一（`solar_term != 0`）。
+
+月相 `%lP` 采用近似映射（仅为示意，不是精确天文月相）：
+
+| 农历日 | 月相 emoji |
+| --- | --- |
+| 初一 | 🌑 |
+| 初二至初六 | 🌒 |
+| 初七至初八 | 🌓 |
+| 初九至十四 | 🌔 |
+| 十五至十六 | 🌕 |
+| 十七至廿一 | 🌖 |
+| 廿二至廿三 | 🌗 |
+| 廿四至廿九 | 🌘 |
+| 三十 | 🌑 |
 
 当前版本没有实现时辰（子丑寅卯等）和时干支。
 
@@ -199,6 +214,9 @@ SELECT formatChineseLunarDate(toDate32('2025-01-29'), '%lY年%lM%lD');
 
 SELECT formatChineseLunarDate(toDate32('2025-01-29'), '%gY-%gm-%gd %gA');
 -- 2025-1-29 星期三
+
+SELECT formatChineseLunarDate(toDate32('2025-02-12'), '%lY年%lM%lD %lP');
+-- 二〇二五年正月十五 🌕
 
 SELECT formatChineseLunarDate(toDate32('2025-02-03'), '%lY年%lM%lD %lT');
 -- 二〇二五年正月初六 立春

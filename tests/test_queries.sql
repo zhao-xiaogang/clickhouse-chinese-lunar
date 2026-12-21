@@ -143,3 +143,15 @@ SELECT formatChineseLunarDate(toDate32('2025-02-03'), '%lbM/%lbT/节气///大/')
 SELECT formatChineseLunarDate(toDate32('2025-01-29'), '%lbM/%lbM/%lbM/%lbM/%lbM/%lM//////////') = '正月';
 
 SELECT formatChineseLunarDate(toDate32('2025-01-29'), '%lbM/%lbM/%lbM/%lbM/%lbM/%lbM/%lM////////////') = '%lbM/%lM//';
+
+SELECT formatChineseLunarDate(toDate32('2025-01-29'), '%lP') = '🌑';
+
+SELECT formatChineseLunarDate(toDate32('2025-02-04'), '%lP') = '🌓';
+
+SELECT formatChineseLunarDate(toDate32('2025-02-12'), '%lP') = '🌕';
+
+SELECT formatChineseLunarDate(toDate32('2025-02-19'), '%lP') = '🌗';
+
+SELECT formatChineseLunarDate(toDate32('2025-02-26'), '%lP') = '🌘';
+
+SELECT formatChineseLunarDate(toDate32('2025-02-27'), '%lD%lP') = '三十🌑';
