@@ -198,7 +198,8 @@ mod wasm_abi {
         let mut row_buffer = Vec::new();
 
         for _ in 0..rows {
-            if position + 6 > bytes.len() {
+            // Minimum row size is 5 bytes: 4-byte Date32 + 1-byte string length varint.
+            if bytes.len() - position < 5 {
                 return invalid_buffer_size();
             }
             let day = i32::from_le_bytes([

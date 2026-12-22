@@ -385,6 +385,24 @@ function formatRows(rows) {
   ], "escaped or branch-literal %throw returns empty string without throwing on out-of-range dates");
 }
 
+// Minimum 5-byte RowBinary rows (Date32 + empty string varint 0), including last row.
+{
+  checkEqual(formatRows([
+    { day: dayNumber(2025, 1, 29), format: "" },
+  ]), [""], "single row with empty format string");
+
+  checkEqual(formatRows([
+    { day: dayNumber(2025, 1, 29), format: "%lM" },
+    { day: dayNumber(2023, 3, 22), format: "" },
+  ]), ["正月", ""], "last row with empty format string does not fail the batch");
+
+  checkEqual(formatRows([
+    { day: dayNumber(2025, 1, 29), format: "" },
+    { day: dayNumber(2023, 3, 22), format: "" },
+    { day: dayNumber(2025, 1, 29), format: "" },
+  ]), ["", "", ""], "all rows with empty format strings (15-byte total input)");
+}
+
 // Parser complexity regression: long inputs must not cause exponential backtracking.
 {
   const many = "%lbM/".repeat(5000) + "%lM";

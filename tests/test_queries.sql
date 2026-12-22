@@ -122,3 +122,9 @@ SELECT toUInt8(tupleElement(toChineseLunarDate(toDate32('2051-03-19')), 'solar_t
 SELECT toUInt8(tupleElement(toChineseLunarDate(toDate32('2100-12-31')), 'is_big_month') = false);
 
 SELECT toUInt8(tupleElement(toChineseLunarDate(toDate32('2057-08-30')), 'is_lunar_uncertain') = true AND tupleElement(toChineseLunarDate(toDate32('2057-08-30')), 'is_big_month') = false);
+
+SELECT toUInt8(formatChineseLunarDate(toDate32('2025-01-29'), '') = '');
+
+SELECT toUInt8(formatChineseLunarDate(toDate32('2101-01-01'), '') = '');
+
+SELECT toUInt8(groupArray(formatChineseLunarDate(toDate32('2025-01-29') + toInt32(number), if(number = 2, '', '%lM'))) = ['正月', '正月', '']) FROM numbers(3);

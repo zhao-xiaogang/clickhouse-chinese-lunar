@@ -12,7 +12,7 @@
 - 农历数据来源：香港天文台（HKO）《公历与农历日期对照表》1901–2100：
   <https://www.hko.gov.hk/en/gts/time/conversion.htm>
 - 生成脚本：`tools/generate_table.py`，从 HKO 逐年文本文件解析每月朔日、闰月、大小月和二十四节气；
-- 数据校验：`tools/hko_sha256.txt` 保存了 200 个 HKO 原始文本文件的 SHA256，生成时逐一校验；
+- 数据校验：`tools/hko_sha256.txt` 保存了 200 个 HKO 原始文本文件的 SHA256，默认强制要求清单存在且 200 个条目齐全并逐一校验，清单缺失或条目不全直接报错；
   解析时还会逐日核对 HKO 1901–2100 全部 73,049 天的公历日期连续性，以及每天的农历日数字是否等于“当天日期减当月朔日加 1”，任一不符即报错中止。
 - 表文件：`src/lunar_table.rs` 由生成脚本生成，请勿手工修改。
 
@@ -252,11 +252,13 @@ cargo build --release --target wasm32-unknown-unknown
 target/wasm32-unknown-unknown/release/chinese_lunar_wasm.wasm
 ```
 
-重新生成农历表（需要联网下载 HKO 文件，或提前缓存到目录）：
+重新生成农历表（未缓存或缓存文件 SHA256 与清单不符时会从 HKO 联网下载；已缓存且哈希匹配的文件直接复用）：
 
 ```bash
 python3 tools/generate_table.py --cache-dir tmp/hko_calendar --output src/lunar_table.rs
 ```
+
+下载内容先校验 SHA256、通过后再原子写入缓存，校验失败不会覆盖已有缓存文件。仅在处理自定义测试输入时可显式加 `--skip-checksum` 跳过清单与哈希校验（此时输出摘要里也会注明校验已跳过）。
 
 ## 部署到 ClickHouse
 

@@ -82,25 +82,62 @@ def load_manifest(manifest_path):
             if not line:
                 continue
             digest, name = line.split()
-            expected[name] = digest
+            expected[name.lstrip("*")] = digest.lower()
     return expected
 
 
-def download_year(year, cache_dir, expected):
+def load_expected_hashes(manifest_path, skip_checksum):
+    if skip_checksum:
+        return {year: None for year in range(FIRST_YEAR, LAST_YEAR + 1)}
+
+    if not os.path.exists(manifest_path):
+        raise RuntimeError(
+            "SHA256 manifest not found: {} (pass --skip-checksum to bypass verification)".format(manifest_path)
+        )
+    manifest = load_manifest(manifest_path)
+    hashes = {}
+    missing = []
+    for year in range(FIRST_YEAR, LAST_YEAR + 1):
+        name = "T{}e.txt".format(year)
+        if name not in manifest:
+            missing.append(name)
+        else:
+            hashes[year] = manifest[name]
+    if missing:
+        raise RuntimeError(
+            "manifest {} is missing {} of {} entries (e.g. {})".format(
+                manifest_path, len(missing), LAST_YEAR - FIRST_YEAR + 1, ", ".join(missing[:5])
+            )
+        )
+    return hashes
+
+
+def download_year(year, cache_dir, expected_hash):
     name = "T{}e.txt".format(year)
     path = os.path.join(cache_dir, name)
-    if not os.path.exists(path):
-        url = URL_TEMPLATE.format(year=year)
-        with urllib.request.urlopen(url, timeout=30) as response:
-            data = response.read()
-        with open(path, "wb") as handle:
-            handle.write(data)
-    with open(path, "rb") as handle:
-        actual = hashlib.sha256(handle.read()).hexdigest()
-    if name in expected and expected[name] != actual:
-        raise RuntimeError(
-            "checksum mismatch for {}: expected {}, got {}".format(name, expected[name], actual)
-        )
+    if os.path.exists(path):
+        with open(path, "rb") as handle:
+            cached = handle.read()
+        if expected_hash is None or hashlib.sha256(cached).hexdigest() == expected_hash:
+            return path
+        # Cached file does not match the expected hash; fetch a fresh copy below.
+
+    url = URL_TEMPLATE.format(year=year)
+    with urllib.request.urlopen(url, timeout=30) as response:
+        data = response.read()
+
+    if expected_hash is not None:
+        actual = hashlib.sha256(data).hexdigest()
+        if actual != expected_hash:
+            raise RuntimeError(
+                "checksum mismatch for {}: expected {}, got {}".format(name, expected_hash, actual)
+            )
+
+    # Write atomically only after checksum verification so failed downloads never poison the cache.
+    tmp_path = path + ".tmp"
+    with open(tmp_path, "wb") as handle:
+        handle.write(data)
+    os.replace(tmp_path, path)
     return path
 
 
@@ -320,15 +357,16 @@ def main():
     parser.add_argument("--cache-dir", default="tmp/hko_calendar", help="directory for cached HKO text files")
     parser.add_argument("--output", default="src/lunar_table.rs", help="output Rust source file")
     parser.add_argument("--manifest", default="tools/hko_sha256.txt", help="SHA256 manifest for HKO files")
+    parser.add_argument("--skip-checksum", action="store_true", help="skip SHA256 manifest verification (for custom inputs)")
     args = parser.parse_args()
 
     os.makedirs(args.cache_dir, exist_ok=True)
-    expected = load_manifest(args.manifest) if os.path.exists(args.manifest) else {}
+    hashes = load_expected_hashes(args.manifest, args.skip_checksum)
 
     paths = {}
     with concurrent.futures.ThreadPoolExecutor(max_workers=8) as executor:
         futures = {
-            executor.submit(download_year, year, args.cache_dir, expected): year
+            executor.submit(download_year, year, args.cache_dir, hashes[year]): year
             for year in range(FIRST_YEAR, LAST_YEAR + 1)
         }
         for future in concurrent.futures.as_completed(futures):
@@ -343,12 +381,14 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as handle:
         handle.write(output)
-    print("wrote {} with {} lunar months, {} solar terms, {} lunar uncertain range(s) and {} solar term uncertain range(s); verified {} daily lunar dates".format(
+    checksum_note = "checksum verification skipped" if args.skip_checksum else "{} SHA256 checksums verified".format(len(hashes))
+    print("wrote {} with {} lunar months, {} solar terms, {} lunar uncertain range(s) and {} solar term uncertain range(s); {}; verified {} daily lunar dates".format(
         args.output,
         len(records),
         len(solar_terms),
         len(lunar_uncertain_ranges),
         len(solar_term_uncertain_ranges),
+        checksum_note,
         verified_days,
     ))
 
