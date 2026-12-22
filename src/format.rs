@@ -161,7 +161,7 @@ fn moon_phase_index(day: u8) -> usize {
     }
 }
 
-fn append_lunar_specifier(out: &mut Vec<u8>, spec: u8, date: LunarDate, day_number: i32) {
+fn append_lunar_specifier(out: &mut Vec<u8>, spec: u8, date: LunarDate) {
     match spec {
         b'Y' => push_chinese_year(out, date.year as u32),
         b'y' => push_arabic(out, date.year as u32),
@@ -176,18 +176,12 @@ fn append_lunar_specifier(out: &mut Vec<u8>, spec: u8, date: LunarDate, day_numb
         b'd' => push_arabic(out, date.day as u32),
         b'G' => push_ganzhi_year(out, date.year),
         b'Z' => push_zodiac(out, date.year),
-        b'T' => {
-            if let Some(index) = solar_term_index(day_number) {
-                push_str(out, solar_term_name(index));
-            }
-        }
         b'P' => push_str(out, MOON_PHASES[moon_phase_index(date.day)]),
         _ => {}
     }
 }
 
-fn append_gregorian_specifier(out: &mut Vec<u8>, spec: u8, day_number: i32) {
-    let (year, month, day) = civil_from_days(day_number);
+fn append_gregorian_specifier(out: &mut Vec<u8>, spec: u8, (year, month, day): (i32, u8, u8)) {
     match spec {
         b'Y' => push_arabic(out, year as u32),
         b'C' => push_chinese_year(out, year as u32),
@@ -199,10 +193,6 @@ fn append_gregorian_specifier(out: &mut Vec<u8>, spec: u8, day_number: i32) {
         }
         b'd' => push_arabic(out, day as u32),
         b'D' => push_gregorian_day(out, day),
-        b'A' => {
-            let weekday = (day_number + 3).rem_euclid(7) as usize;
-            push_str(out, WEEKDAYS[weekday]);
-        }
         _ => {}
     }
 }
@@ -216,7 +206,29 @@ enum Token<'a> {
         true_branch: &'a [u8],
         false_branch: &'a [u8],
     },
-    Throw,
+}
+
+/// Borrows the last format from the current input block. Reuse token storage
+/// even when adjacent rows have different formats.
+#[derive(Default)]
+pub(crate) struct ParsedFormat<'a> {
+    source: &'a [u8],
+    tokens: Vec<Token<'a>>,
+    pub(crate) has_throw: bool,
+}
+
+impl<'a> ParsedFormat<'a> {
+    pub(crate) fn update(&mut self, format: &'a [u8]) {
+        if self.source != format {
+            self.source = format;
+            self.tokens.clear();
+            self.has_throw = parse_tokens(format, &mut self.tokens);
+        }
+    }
+
+    pub(crate) fn render(&self, date: LunarDate, day_number: i32, out: &mut Vec<u8>) {
+        render_tokens(&self.tokens, date, day_number, out);
+    }
 }
 
 fn is_conditional_delimiter(byte: u8) -> bool {
@@ -238,11 +250,11 @@ fn is_gregorian_spec(spec: u8) -> bool {
     matches!(spec, b'Y' | b'C' | b'm' | b'M' | b'd' | b'D' | b'A')
 }
 
-/// Parse a format string into a flat token list in a single non-recursive pass.
+/// Fill the token list and return whether a top-level `%throw` was present.
 /// Conditional branches are literal slices (never parsed for placeholders), and
 /// invalid fragments emit their leading `%` as literal text so scanning continues.
-fn parse_tokens(format: &[u8]) -> Vec<Token<'_>> {
-    let mut tokens = Vec::new();
+fn parse_tokens<'a>(format: &'a [u8], tokens: &mut Vec<Token<'a>>) -> bool {
+    let mut has_throw = false;
     let mut position = 0usize;
 
     while position < format.len() {
@@ -269,7 +281,7 @@ fn parse_tokens(format: &[u8]) -> Vec<Token<'_>> {
         }
 
         if format[start + 1..].starts_with(b"throw") {
-            tokens.push(Token::Throw);
+            has_throw = true;
             position = start + 6;
             continue;
         }
@@ -314,15 +326,31 @@ fn parse_tokens(format: &[u8]) -> Vec<Token<'_>> {
         position = start + 1;
     }
 
-    tokens
+    has_throw
 }
 
 fn render_tokens(tokens: &[Token], date: LunarDate, day_number: i32, out: &mut Vec<u8>) {
+    // Cache both hits and misses for this day, never across rows.
+    let mut term_index = None;
+    let mut term = || *term_index.get_or_insert_with(|| solar_term_index(day_number));
+    let mut gregorian = None;
     for token in tokens {
         match token {
             Token::Literal(bytes) => out.extend_from_slice(bytes),
-            Token::LunarSpec(spec) => append_lunar_specifier(out, *spec, date, day_number),
-            Token::GregorianSpec(spec) => append_gregorian_specifier(out, *spec, day_number),
+            Token::LunarSpec(b'T') => {
+                if let Some(index) = term() {
+                    push_str(out, solar_term_name(index));
+                }
+            }
+            Token::LunarSpec(spec) => append_lunar_specifier(out, *spec, date),
+            Token::GregorianSpec(b'A') => {
+                let weekday = (day_number + 3).rem_euclid(7) as usize;
+                push_str(out, WEEKDAYS[weekday]);
+            }
+            Token::GregorianSpec(spec) => {
+                let civil = gregorian.get_or_insert_with(|| civil_from_days(day_number));
+                append_gregorian_specifier(out, *spec, *civil);
+            }
             Token::Conditional {
                 kind,
                 true_branch,
@@ -334,48 +362,49 @@ fn render_tokens(tokens: &[Token], date: LunarDate, day_number: i32, out: &mut V
                     b'S' => date.is_solar_term_uncertain,
                     b'B' => date.day == 1,
                     b'E' => date.day == if date.is_big_month { 30 } else { 29 },
-                    b'T' => solar_term_index(day_number).is_some(),
+                    b'T' => term().is_some(),
                     _ => false,
                 };
                 out.extend_from_slice(if condition { true_branch } else { false_branch });
             }
-            Token::Throw => {}
         }
     }
 }
 
-/// Format a lunar date into Simplified Chinese text. `day_number` is the
-/// corresponding Gregorian Date32 day number (days since 1970-01-01).
-/// `%throw` renders as an empty string; `%%` emits a literal percent sign.
-/// Invalid format fragments are emitted as literal text.
-pub fn format_lunar(date: LunarDate, day_number: i32, format: &[u8], out: &mut Vec<u8>) {
-    let tokens = parse_tokens(format);
-    render_tokens(&tokens, date, day_number, out);
-}
-
-/// Return true when `format` contains a top-level `%throw` placeholder.
-/// Escaped `%%throw` and `%throw` inside conditional branch text do not count.
-pub fn has_throw(format: &[u8]) -> bool {
-    parse_tokens(format)
-        .iter()
-        .any(|token| matches!(token, Token::Throw))
-}
-
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use super::ParsedFormat;
     use crate::lunar::{days_from_civil, to_lunar};
-
-    fn fmt(date: LunarDate, day_number: i32, format: &str) -> String {
-        let mut out = Vec::new();
-        format_lunar(date, day_number, format.as_bytes(), &mut out);
-        String::from_utf8(out).unwrap()
-    }
 
     fn fmt_at(year: i32, month: u32, day: u32, format: &str) -> String {
         let day_number = days_from_civil(year, month, day);
         let date = to_lunar(day_number).unwrap();
-        fmt(date, day_number, format)
+        let mut parsed = ParsedFormat::default();
+        parsed.update(format.as_bytes());
+        let mut out = Vec::new();
+        parsed.render(date, day_number, &mut out);
+        String::from_utf8(out).unwrap()
+    }
+
+    #[test]
+    fn repeated_and_changed_formats_use_the_current_row() {
+        let mut parsed = ParsedFormat::default();
+        let mut out = Vec::new();
+        for (day, format, expected, strict) in [
+            (3, "%lD%lT%throw", "初六立春", true),
+            (4, "%lD%lT%throw", "初七", true),
+            (4, "", "", false),
+            (4, "%lM", "正月", false),
+            (4, "%lD", "初七", false),
+            (3, "%lD%lT%throw", "初六立春", true),
+        ] {
+            let day_number = days_from_civil(2025, 2, day);
+            parsed.update(format.as_bytes());
+            out.clear();
+            parsed.render(to_lunar(day_number).unwrap(), day_number, &mut out);
+            assert_eq!(out, expected.as_bytes(), "{format:?}");
+            assert_eq!(parsed.has_throw, strict, "{format:?}");
+        }
     }
 
     #[test]
@@ -502,9 +531,7 @@ mod tests {
         assert_eq!(fmt_at(2023, 3, 22, "%lbM/%lM大/%lM小/"), "%lM小");
         assert_eq!(fmt_at(2025, 1, 29, "%lM%lbM/大/小/"), "正月大");
         assert_eq!(fmt_at(2025, 1, 29, "%lbM/%lbD|是|否|/不是/"), "%lbD|是|否|");
-        assert!(!has_throw(b"%lbD/%throw//"));
         assert_eq!(fmt_at(2057, 9, 28, "%lbD/%throw//"), "%throw");
-        assert!(!has_throw(b"%lbD/A/%throw/"));
         assert_eq!(fmt_at(2025, 1, 29, "%lbD/A/%throw/"), "%throw");
     }
 
@@ -544,14 +571,21 @@ mod tests {
         assert_eq!(fmt_at(2025, 1, 29, "%%throw"), "%throw");
         assert_eq!(fmt_at(2025, 1, 29, "%%%throw"), "%");
 
-        assert!(has_throw(b"%throw"));
-        assert!(has_throw(b"%lY%throw"));
-        assert!(has_throw(b"%%%throw"));
-        assert!(!has_throw(b"%%throw"));
-        assert!(!has_throw(b"%lY%%throw"));
-        assert!(!has_throw(b"%thro"));
-        // "%throw" is a 6-byte specifier: "%throws" is Throw followed by literal 's'.
-        assert!(has_throw(b"%throws"));
+        let mut parsed = ParsedFormat::default();
+        for (format, strict) in [
+            ("%throw", true),
+            ("%lY%throw", true),
+            ("%%%throw", true),
+            ("%%throw", false),
+            ("%lY%%throw", false),
+            ("%thro", false),
+            ("%lbD/%throw//", false),
+            ("%lbD/A/%throw/", false),
+            ("%throws", true),
+        ] {
+            parsed.update(format.as_bytes());
+            assert_eq!(parsed.has_throw, strict, "{format:?}");
+        }
         assert_eq!(fmt_at(2025, 1, 29, "%throws"), "s");
     }
 }

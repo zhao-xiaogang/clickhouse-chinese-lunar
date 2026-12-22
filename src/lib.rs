@@ -1,12 +1,12 @@
-pub mod format;
+#[cfg(any(target_arch = "wasm32", test))]
+mod format;
 pub mod lunar;
 mod lunar_table;
 pub mod solar_terms;
 
 #[cfg(target_arch = "wasm32")]
 mod wasm_abi {
-    use std::alloc::{alloc, dealloc, Layout};
-    use std::ptr::{copy_nonoverlapping, null_mut};
+    use std::ptr::null_mut;
 
     use crate::format;
     use crate::lunar;
@@ -14,8 +14,27 @@ mod wasm_abi {
 
     #[repr(C)]
     pub struct Buffer {
+        // BUFFERED_V1 reads only the first two fields. Keep the allocation
+        // alive with its original capacity until the host destroys the handle.
         data: *mut u8,
         size: u32,
+        _storage: Vec<u8>,
+    }
+
+    impl Buffer {
+        fn wrap(mut storage: Vec<u8>, size: u32) -> *mut Self {
+            debug_assert!(size as usize <= storage.capacity());
+            Box::into_raw(Box::new(Self {
+                data: storage.as_mut_ptr(),
+                size,
+                _storage: storage,
+            }))
+        }
+
+        fn output(bytes: Vec<u8>) -> *mut Self {
+            let size = bytes.len() as u32;
+            Self::wrap(bytes, size)
+        }
     }
 
     #[link(wasm_import_module = "env")]
@@ -32,43 +51,20 @@ mod wasm_abi {
 
     #[no_mangle]
     pub extern "C" fn clickhouse_create_buffer(size: u32) -> *mut Buffer {
-        let alloc_size = size.max(1) as usize;
-        let layout = match Layout::from_size_align(alloc_size, 1) {
-            Ok(layout) => layout,
-            Err(_) => return null_mut(),
-        };
-        let data = unsafe { alloc(layout) };
-        if data.is_null() {
+        // The host writes the input into spare capacity before calling a UDF.
+        let mut storage = Vec::new();
+        if storage.try_reserve_exact(size.max(1) as usize).is_err() {
             return null_mut();
         }
-        Box::into_raw(Box::new(Buffer { data, size }))
+        Buffer::wrap(storage, size)
     }
 
     #[no_mangle]
     pub extern "C" fn clickhouse_destroy_buffer(handle: *mut Buffer) {
-        if handle.is_null() {
-            return;
+        if !handle.is_null() {
+            // The host returns each handle from Buffer::wrap exactly once.
+            unsafe { drop(Box::from_raw(handle)) };
         }
-        unsafe {
-            let buffer = Box::from_raw(handle);
-            let alloc_size = buffer.size.max(1) as usize;
-            if let Ok(layout) = Layout::from_size_align(alloc_size, 1) {
-                dealloc(buffer.data, layout);
-            }
-        }
-    }
-
-    fn bytes_to_buffer(bytes: &[u8]) -> *mut Buffer {
-        let handle = clickhouse_create_buffer(bytes.len() as u32);
-        if handle.is_null() {
-            return null_mut();
-        }
-        if !bytes.is_empty() {
-            unsafe {
-                copy_nonoverlapping(bytes.as_ptr(), (*handle).data, bytes.len());
-            }
-        }
-        handle
     }
 
     unsafe fn input_bytes<'a>(handle: *mut Buffer) -> &'a [u8] {
@@ -157,7 +153,7 @@ mod wasm_abi {
                 Err(message) => return fail(message),
             }
         }
-        bytes_to_buffer(&out)
+        Buffer::output(out)
     }
 
     #[no_mangle]
@@ -186,7 +182,7 @@ mod wasm_abi {
                 Err(message) => return fail(message),
             }
         }
-        bytes_to_buffer(&out)
+        Buffer::output(out)
     }
 
     #[no_mangle]
@@ -196,6 +192,7 @@ mod wasm_abi {
         let mut position = 0usize;
         let mut out = Vec::with_capacity(rows * 32);
         let mut row_buffer = Vec::new();
+        let mut parsed = format::ParsedFormat::default();
 
         for _ in 0..rows {
             // Minimum row size is 5 bytes: 4-byte Date32 + 1-byte string length varint.
@@ -215,13 +212,14 @@ mod wasm_abi {
                 Err(message) => return fail(message),
             };
 
+            parsed.update(format_bytes);
             row_buffer.clear();
             match lunar::to_lunar(day) {
                 Ok(lunar_date) => {
-                    format::format_lunar(lunar_date, day, format_bytes, &mut row_buffer);
+                    parsed.render(lunar_date, day, &mut row_buffer);
                 }
                 Err(message) => {
-                    if format::has_throw(format_bytes) {
+                    if parsed.has_throw {
                         let (year, month, day_of_month) = lunar::civil_from_days(day);
                         let detail = format!(
                             "{year:04}-{month:02}-{day_of_month:02} (Date32 day {day}): {message}"
@@ -237,6 +235,6 @@ mod wasm_abi {
         if position != bytes.len() {
             return fail("unexpected trailing bytes in RowBinary input buffer");
         }
-        bytes_to_buffer(&out)
+        Buffer::output(out)
     }
 }

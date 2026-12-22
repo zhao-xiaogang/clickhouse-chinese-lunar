@@ -403,6 +403,43 @@ function formatRows(rows) {
   ]), ["", "", ""], "all rows with empty format strings (15-byte total input)");
 }
 
+// Adjacent rows may share a format, but all calendar values are per row.
+{
+  const format = "%gY-%gm-%gd%gA %lbT/节气/平日/%lT%lT";
+  checkEqual(formatRows([
+    { day: dayNumber(2025, 2, 3), format },
+    { day: dayNumber(2025, 2, 4), format },
+    { day: dayNumber(2025, 3, 5), format },
+    { day: dayNumber(2023, 3, 22), format: "%lM" },
+    { day: dayNumber(2023, 2, 20), format: "%lM" },
+    { day: dayNumber(2025, 2, 3), format: "%lD" },
+    { day: dayNumber(2025, 2, 3), format: "" },
+    { day: dayNumber(2025, 2, 3), format },
+  ]), [
+    "2025-2-3星期一 节气立春立春",
+    "2025-2-4星期二 平日",
+    "2025-3-5星期三 节气惊蛰惊蛰",
+    "闰二月", "二月", "初六", "", "2025-2-3星期一 节气立春立春",
+  ], "repeated and changing formats use each row's date");
+
+  checkEqual(formatRows([
+    { day: dayNumber(2025, 1, 29), format: "%lM%throw" },
+    { day: dayNumber(2101, 1, 1), format: "%lbD/%throw//" },
+    { day: dayNumber(2101, 1, 1), format: "%%throw" },
+  ]), ["正月", "", ""], "strict mode resets when the format changes");
+}
+
+// Empty results, spare capacity and growing outputs share the same buffer ABI.
+{
+  for (const name of ["to_lunar", "from_lunar", "format_lunar"]) {
+    checkEqual(callUdf(name, Buffer.alloc(0), 0).length, 0, name + " accepts zero rows");
+  }
+  const day = dayNumber(2025, 1, 29);
+  const format = "%lY".repeat(64);
+  checkEqual(formatRows([{ day, format }, { day, format }, { day, format: "%lM" }]),
+    ["二〇二五".repeat(64), "二〇二五".repeat(64), "正月"], "multi-byte lengths after output growth");
+}
+
 // Parser complexity regression: long inputs must not cause exponential backtracking.
 {
   const many = "%lbM/".repeat(5000) + "%lM";

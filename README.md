@@ -330,6 +330,18 @@ clickhouse client --queries-file tests/test_queries.sql --format TSV > /tmp/luna
 diff -u tests/test_expected.tsv /tmp/lunar_test.out
 ```
 
+- 性能测试覆盖固定农历格式、公历与节气组合、逐行交替格式和双向日期转换。每条查询使用单线程处理 100 万行。建议先预热一次，在相同环境下重复执行并比较各条查询耗时的中位数。
+
+```bash
+clickhouse client --time --queries-file tests/benchmark.sql 2>&1
+```
+
+`--time` 将耗时写到标准错误，查询结果写到标准输出。上面的 `2>&1` 将两者合并，追加 `| tee benchmark.log` 即可同时查看和保存。若要单独统计耗时，可分开保存两个输出流。
+
+```bash
+clickhouse client --time --queries-file tests/benchmark.sql > results.tsv 2> timings.txt
+```
+
 - ClickHouse SQL 异常与边界用例（校验 `%throw` 抛出的 `WASM_ERROR` 及错误消息内容）：
 
 ```bash
@@ -356,6 +368,7 @@ sql/create_functions.sql ClickHouse 函数定义
 sql/examples.sql         示例查询
 tests/wasm_abi_test.js   WASM ABI 测试
 tests/test_queries.sql   ClickHouse SQL 正向测试
+tests/benchmark.sql      ClickHouse 单线程性能测试
 tests/test_expected.tsv  SQL 正向测试期望输出
 tests/test_errors.sh     ClickHouse SQL 异常与边界测试
 README.md                使用、格式、数据来源和部署说明
