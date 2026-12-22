@@ -108,6 +108,9 @@ def parse_hko_files(paths):
     starts = []
     solar_terms = []
     first_day_lunar = None
+    month_start_day = None
+    previous_day = None
+    day_count = 0
     for year in range(FIRST_YEAR, LAST_YEAR + 1):
         year_terms = []
         with open(paths[year], "r", encoding="latin-1") as handle:
@@ -125,12 +128,39 @@ def parse_hko_files(paths):
                     continue
 
                 lunar_field = parts[0]
-                if gy == FIRST_YEAR and gm == 1 and gd == 1 and lunar_field.isdigit():
-                    first_day_lunar = int(lunar_field)
+                current_day = day_number(gy, gm, gd)
+                if previous_day is not None and current_day != previous_day + 1:
+                    raise RuntimeError(
+                        "non-consecutive Gregorian date at {:04d}-{:02d}-{:02d} in {}".format(
+                            gy, gm, gd, paths[year]
+                        )
+                    )
+                previous_day = current_day
+                day_count += 1
 
                 month_match = MONTH_RE.match(lunar_field)
                 if month_match:
                     starts.append([gy, gm, gd, int(month_match.group(1))])
+                    month_start_day = current_day
+                else:
+                    if not lunar_field.isdigit():
+                        raise RuntimeError(
+                            "unexpected lunar day field {!r} on {:04d}-{:02d}-{:02d}".format(
+                                lunar_field, gy, gm, gd
+                            )
+                        )
+                    lunar_day = int(lunar_field)
+                    if month_start_day is None:
+                        # 1901-01-01 falls inside the 11th lunar month of 1900.
+                        first_day_lunar = lunar_day
+                        month_start_day = current_day - (lunar_day - 1)
+                    expected_lunar_day = current_day - month_start_day + 1
+                    if not (1 <= lunar_day <= 30) or lunar_day != expected_lunar_day:
+                        raise RuntimeError(
+                            "lunar day mismatch on {:04d}-{:02d}-{:02d}: HKO says {}, expected {}".format(
+                                gy, gm, gd, lunar_day, expected_lunar_day
+                            )
+                        )
 
                 if len(parts) >= 3 and parts[2]:
                     term_name = parts[2]
@@ -146,12 +176,16 @@ def parse_hko_files(paths):
     if first_day_lunar is None:
         raise RuntimeError("could not read lunar day of 1901-01-01 from HKO data")
 
+    expected_days = (datetime.date(LAST_YEAR, 12, 31) - datetime.date(FIRST_YEAR, 1, 1)).days + 1
+    if day_count != expected_days:
+        raise RuntimeError("expected {} daily records, parsed {}".format(expected_days, day_count))
+
     # 1901-01-01 belongs to the 11th lunar month of lunar year 1900. Reconstruct
     # the start of that month from the lunar day shown by HKO.
     first = datetime.date(FIRST_YEAR, 1, 1)
     month_start = first - datetime.timedelta(days=first_day_lunar - 1)
     starts.insert(0, [month_start.year, month_start.month, month_start.day, 11])
-    return starts, solar_terms
+    return starts, solar_terms, day_count
 
 
 def build_records(raw_starts):
@@ -301,7 +335,7 @@ def main():
             year = futures[future]
             paths[year] = future.result()
 
-    raw_starts, solar_terms = parse_hko_files(paths)
+    raw_starts, solar_terms, verified_days = parse_hko_files(paths)
     records = build_records(raw_starts)
     lunar_uncertain_ranges = build_lunar_uncertain_ranges(records)
     solar_term_uncertain_ranges = build_solar_term_uncertain_ranges(solar_terms)
@@ -309,12 +343,13 @@ def main():
     os.makedirs(os.path.dirname(os.path.abspath(args.output)), exist_ok=True)
     with open(args.output, "w", encoding="utf-8") as handle:
         handle.write(output)
-    print("wrote {} with {} lunar months, {} solar terms, {} lunar uncertain range(s) and {} solar term uncertain range(s)".format(
+    print("wrote {} with {} lunar months, {} solar terms, {} lunar uncertain range(s) and {} solar term uncertain range(s); verified {} daily lunar dates".format(
         args.output,
         len(records),
         len(solar_terms),
         len(lunar_uncertain_ranges),
         len(solar_term_uncertain_ranges),
+        verified_days,
     ))
 
 

@@ -8,7 +8,7 @@ mod wasm_abi {
     use std::alloc::{alloc, dealloc, Layout};
     use std::ptr::{copy_nonoverlapping, null_mut};
 
-    use crate::format::format_lunar as format_lunar_core;
+    use crate::format;
     use crate::lunar;
     use crate::solar_terms::solar_term_code;
 
@@ -215,9 +215,18 @@ mod wasm_abi {
             };
 
             row_buffer.clear();
-            if let Ok(lunar_date) = lunar::to_lunar(day) {
-                if let Err(message) = format_lunar_core(lunar_date, format_bytes, &mut row_buffer) {
-                    return fail(message);
+            match lunar::to_lunar(day) {
+                Ok(lunar_date) => {
+                    format::format_lunar(lunar_date, day, format_bytes, &mut row_buffer);
+                }
+                Err(message) => {
+                    if format::has_throw(format_bytes) {
+                        let (year, month, day_of_month) = lunar::civil_from_days(day);
+                        let detail = format!(
+                            "{year:04}-{month:02}-{day_of_month:02} (Date32 day {day}): {message}"
+                        );
+                        return fail(&detail);
+                    }
                 }
             }
             write_varint(&mut out, row_buffer.len());

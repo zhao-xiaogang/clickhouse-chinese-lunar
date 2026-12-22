@@ -54,17 +54,17 @@ pub fn days_from_civil(year: i32, month: u32, day: u32) -> i32 {
 
 /// Convert days since 1970-01-01 to a Gregorian civil date.
 pub fn civil_from_days(days: i32) -> (i32, u8, u8) {
-    let z = days + 719468;
+    let z = days as i64 + 719468;
     let era = if z >= 0 { z } else { z - 146096 } / 146097;
     let doe = (z - era * 146097) as u32;
     let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe as i32 + era * 400;
+    let y = yoe as i64 + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
     let d = doy - (153 * mp + 2) / 5 + 1;
     let m = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = y + if m <= 2 { 1 } else { 0 };
-    (year, m as u8, d as u8)
+    (year as i32, m as u8, d as u8)
 }
 
 fn month_key(year: u16, month: u8, is_leap: bool) -> u32 {
@@ -179,32 +179,6 @@ pub fn to_gregorian(year: u16, month: u8, day: u8, is_leap: bool) -> Result<i32,
         return Err(RESULT_RANGE_ERROR);
     }
     Ok(result)
-}
-
-/// Validate a lunar date without producing a Gregorian date.
-pub fn validate_lunar(year: u16, month: u8, day: u8, is_leap: bool) -> Result<(), &'static str> {
-    if !(MIN_LUNAR_YEAR..=MAX_LUNAR_YEAR).contains(&year) {
-        return Err(LUNAR_YEAR_ERROR);
-    }
-    if !(1..=12).contains(&month) {
-        return Err(LUNAR_MONTH_ERROR);
-    }
-    if !(1..=30).contains(&day) {
-        return Err(LUNAR_DAY_ERROR);
-    }
-    let index = match find_month_index(year, month, is_leap) {
-        Some(index) => index,
-        None => {
-            if is_leap {
-                return Err(LEAP_MONTH_ERROR);
-            }
-            return Err(LUNAR_DATE_NOT_FOUND_ERROR);
-        }
-    };
-    if day as i32 > month_length(index) {
-        return Err(DAY_TOO_LARGE_ERROR);
-    }
-    Ok(())
 }
 
 #[cfg(test)]

@@ -53,12 +53,15 @@ function writeInput(data) {
 
 function callUdf(name, inputBytes, rows) {
   const inputHandle = writeInput(inputBytes);
-  const resultHandle = instance.exports[name](inputHandle, rows);
-  if (resultHandle === 0) throw new Error(name + " returned null");
-  const result = readBuffer(resultHandle);
-  instance.exports.clickhouse_destroy_buffer(resultHandle);
-  instance.exports.clickhouse_destroy_buffer(inputHandle);
-  return result;
+  try {
+    const resultHandle = instance.exports[name](inputHandle, rows);
+    if (resultHandle === 0) throw new Error(name + " returned null");
+    const result = readBuffer(resultHandle);
+    instance.exports.clickhouse_destroy_buffer(resultHandle);
+    return result;
+  } finally {
+    instance.exports.clickhouse_destroy_buffer(inputHandle);
+  }
 }
 
 function u16(value) {
@@ -251,18 +254,16 @@ function formatRows(rows) {
 {
   const result = formatRows([
     { day: dayNumber(2025, 1, 29), format: "%lY年%lM%lD" },
-    { day: dayNumber(2023, 3, 22), format: "%zh-Hant%lY年%lM%lD" },
-    { day: dayNumber(2023, 3, 22), format: "%zh-Hans%lY年%lM%lD" },
+    { day: dayNumber(2023, 3, 22), format: "%lY年%lM%lD" },
     { day: dayNumber(2025, 1, 29), format: "%lG年(%lZ) %gY-%gm-%gd" },
     { day: dayNumber(2024, 2, 9), format: "%lM%lD" },
-    { day: dayNumber(2024, 2, 9), format: "%zh-Hant%lM%lD" },
     { day: dayNumber(2025, 1, 29), format: "%lY%%" },
     { day: dayNumber(2025, 2, 3), format: "%lY年%lM%lD %lT" },
     { day: dayNumber(2025, 3, 5), format: "%lT" },
-    { day: dayNumber(2025, 3, 5), format: "%zh-Hant%lT" },
     { day: dayNumber(2025, 1, 29), format: "%lT" },
     { day: dayNumber(1901, 1, 1), format: "%lY-%lM-%lD" },
     { day: dayNumber(2101, 1, 1), format: "%lY-%lM-%lD" },
+    { day: dayNumber(1900, 12, 31), format: "%lY年%lM%lD" },
     { day: dayNumber(2025, 1, 29), format: "%lY年%lM%lD %lbM/大月/小月/" },
     { day: dayNumber(2023, 3, 22), format: "%lbM/大月/小月/" },
     { day: dayNumber(2057, 9, 28), format: "%lY年%lM%lD%lbD/不确定//" },
@@ -270,52 +271,42 @@ function formatRows(rows) {
     { day: dayNumber(2051, 3, 19), format: "%lT%lbS/可能是//" },
     { day: dayNumber(2025, 1, 29), format: "%lbD/不确定//%lbS/可能是//" },
     { day: dayNumber(2025, 1, 29), format: "%lbM~大月~小月~" },
+    { day: dayNumber(2025, 1, 29), format: "%lM%lbM/大/小/" },
     { day: dayNumber(2025, 1, 29), format: "%lbM/%lM大/%lM小/" },
     { day: dayNumber(2023, 3, 22), format: "%lbM/%lM大/%lM小/" },
-    { day: dayNumber(2057, 9, 28), format: "%lbD/%lbM/%lM大/%lM小//无/" },
-    { day: dayNumber(2025, 1, 29), format: "%lbD/%lbM/%lM大/%lM小//无/" },
+    { day: dayNumber(2057, 9, 28), format: "%lbD/日期可能偏差一天//" },
     { day: dayNumber(2025, 1, 29), format: "a%x b%" },
     { day: dayNumber(2025, 1, 29), format: "%lbM?大月?小月?" },
     { day: dayNumber(2025, 1, 29), format: "%lbM/大月/小月" },
+    { day: dayNumber(2025, 1, 29), format: "%lbM/A%lbT|X|Y/|" },
+    { day: dayNumber(2025, 2, 3), format: "%lbM/A%lbT|X|Y/|" },
     { day: dayNumber(2025, 1, 29), format: "%lbB/月初//" },
     { day: dayNumber(2025, 1, 30), format: "%lbB/月初//" },
     { day: dayNumber(2025, 2, 27), format: "%lbE/月末//" },
     { day: dayNumber(2025, 2, 28), format: "%lbE/月末//" },
     { day: dayNumber(2025, 2, 3), format: "%lbT/节气//" },
     { day: dayNumber(2025, 1, 29), format: "%lbT/节气//" },
-    { day: dayNumber(2025, 1, 29), format: "%lbM|大月|小月|" },
-    { day: dayNumber(2025, 1, 29), format: "%lY%zh-Hant%lM" },
-    { day: dayNumber(2025, 1, 29), format: "%zh-Hans" },
-    { day: dayNumber(2024, 1, 11), format: "%zh-Hant%lM" },
     { day: dayNumber(2025, 1, 29), format: "%gY-%gm-%gd %gA" },
     { day: dayNumber(2025, 2, 3), format: "%gA" },
     { day: dayNumber(1901, 1, 1), format: "%gA" },
-    { day: dayNumber(2057, 9, 28), format: "%lbM/%lbD|是|否|/不是/" },
-    { day: dayNumber(2025, 1, 29), format: "%lbM/%lbD|是|否|/不是/" },
-    { day: dayNumber(2023, 3, 22), format: "%lbM/%lbD|是|否|/不是/" },
-    { day: dayNumber(2023, 3, 22), format: "%lbM/大/%lbD/是/否//" },
-    { day: dayNumber(2025, 2, 3), format: "%lbM/%lbT/节气///大/" },
     { day: dayNumber(2025, 1, 29), format: "%lP" },
-    { day: dayNumber(2025, 2, 3), format: "%lP" },
     { day: dayNumber(2025, 2, 4), format: "%lP" },
     { day: dayNumber(2025, 2, 12), format: "%lP" },
     { day: dayNumber(2025, 2, 19), format: "%lP" },
     { day: dayNumber(2025, 2, 26), format: "%lP" },
-    { day: dayNumber(2025, 2, 27), format: "%lP" },
+    { day: dayNumber(2025, 2, 27), format: "%lD%lP" },
   ]);
   checkEqual(result, [
     "二〇二五年正月初一",
-    "二〇二三年閏二月初一",
     "二〇二三年闰二月初一",
     "乙巳年(蛇) 2025-1-29",
     "腊月三十",
-    "臘月三十",
     "二〇二五%",
     "二〇二五年正月初六 立春",
     "惊蛰",
-    "驚蟄",
     "",
     "一九〇〇-冬月-十一",
+    "",
     "",
     "二〇二五年正月初一 大月",
     "小月",
@@ -325,49 +316,83 @@ function formatRows(rows) {
     "",
     "大月",
     "正月大",
-    "闰二月小",
-    "九月大",
-    "无",
+    "%lM大",
+    "%lM小",
+    "日期可能偏差一天",
     "a%x b%",
     "%lbM?大月?小月?",
     "%lbM/大月/小月",
+    "%lbM/AY/",
+    "%lbM/AX",
     "月初",
     "",
     "月末",
     "",
     "节气",
     "",
-    "大月",
-    "二〇二五%zh-Hant正月",
-    "",
-    "臘月",
     "2025-1-29 星期三",
     "星期一",
     "星期二",
-    "是",
-    "否",
-    "不是",
-    "否",
-    "节气",
     "🌑",
-    "🌒",
     "🌓",
     "🌕",
     "🌗",
     "🌘",
-    "🌑",
+    "三十🌑",
   ], "format_lunar examples");
 }
 
+// %throw marker: renders as empty string; throws WASM_ERROR on out-of-range dates.
 {
-  let nested5 = "%lM";
-  for (let i = 0; i < 5; i++) nested5 = "%lbM/" + nested5 + "//";
-  const nested6 = "%lbM/" + nested5 + "//";
-  const result = formatRows([
-    { day: dayNumber(2025, 1, 29), format: nested5 },
-    { day: dayNumber(2025, 1, 29), format: nested6 },
-  ]);
-  checkEqual(result, ["正月", "%lbM/%lM//"], "conditional nesting depth");
+  checkEqual(formatRows([
+    { day: dayNumber(2025, 1, 29), format: "%lY年%lM%lD%throw" },
+    { day: dayNumber(2025, 1, 29), format: "%%throw" },
+    { day: dayNumber(2025, 1, 29), format: "%lbD/%throw//" },
+    { day: dayNumber(2025, 1, 29), format: "%lbD/A/%throw/" },
+  ]), [
+    "二〇二五年正月初一",
+    "%throw",
+    "",
+    "%throw",
+  ], "%throw normal rendering and escapes");
+
+  expectThrow(
+    () => formatRows([{ day: dayNumber(2101, 1, 1), format: "%lY年%lM%lD%throw" }]),
+    "2101-01-01 (Date32 day 47847)"
+  );
+  expectThrow(
+    () => formatRows([{ day: dayNumber(1900, 12, 31), format: "%throw" }]),
+    "1900-12-31 (Date32 day -25203)"
+  );
+  // Whole block fails if any row with %throw is out of range.
+  expectThrow(
+    () => formatRows([
+      { day: dayNumber(2025, 1, 29), format: "%lM%throw" },
+      { day: dayNumber(2101, 1, 1), format: "%lM%throw" },
+    ]),
+    "outside the supported Gregorian range"
+  );
+
+  // %%throw, or %throw inside a conditional branch, must NOT trigger throwing.
+  checkEqual(formatRows([
+    { day: dayNumber(2101, 1, 1), format: "%%throw" },
+    { day: dayNumber(1900, 12, 31), format: "%lbD/%throw//" },
+    { day: dayNumber(2101, 1, 1), format: "%lY年%lM%lD" },
+  ]), [
+    "",
+    "",
+    "",
+  ], "escaped or branch-literal %throw returns empty string without throwing on out-of-range dates");
+}
+
+// Parser complexity regression: long inputs must not cause exponential backtracking.
+{
+  const many = "%lbM/".repeat(5000) + "%lM";
+  const start = Date.now();
+  const result = formatRows([{ day: dayNumber(2025, 1, 29), format: many }]);
+  const elapsed = Date.now() - start;
+  check(Array.isArray(result) && result[0].endsWith("正月"), "long conditional input renders quickly");
+  check(elapsed < 2000, "long conditional input finishes under 2s (took " + elapsed + "ms)");
 }
 
 console.log("WASM ABI tests passed: " + passed + " assertions");

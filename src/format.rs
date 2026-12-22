@@ -1,36 +1,6 @@
-/// Chinese lunar date formatter.
-use crate::lunar::{civil_from_days, to_gregorian, validate_lunar, LunarDate};
+/// Chinese lunar date formatter (Simplified Chinese).
+use crate::lunar::{civil_from_days, LunarDate};
 use crate::solar_terms::{solar_term_index, solar_term_name};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Locale {
-    Simplified,
-    Traditional,
-}
-
-const HANS_PREFIX: &[u8] = b"%zh-Hans";
-const HANT_PREFIX: &[u8] = b"%zh-Hant";
-
-/// Default locale when the format string has no script prefix.
-/// It can be fixed at build time with CHINESE_LUNAR_DEFAULT_LOCALE.
-fn default_locale() -> Locale {
-    match option_env!("CHINESE_LUNAR_DEFAULT_LOCALE") {
-        Some("zh-Hant") | Some("zh-TW") | Some("zh-HK") | Some("zh-MO") | Some("zh-Hant-TW")
-        | Some("zh-Hant-HK") => Locale::Traditional,
-        _ => Locale::Simplified,
-    }
-}
-
-/// Resolve the output locale from the format prefix and strip that prefix.
-fn resolve_locale<'a>(format: &'a [u8]) -> (Locale, &'a [u8]) {
-    if format.starts_with(HANS_PREFIX) {
-        (Locale::Simplified, &format[HANS_PREFIX.len()..])
-    } else if format.starts_with(HANT_PREFIX) {
-        (Locale::Traditional, &format[HANT_PREFIX.len()..])
-    } else {
-        (default_locale(), format)
-    }
-}
 
 const DIGITS: [&str; 10] = ["", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
 const YEAR_DIGITS: [&str; 10] = ["〇", "一", "二", "三", "四", "五", "六", "七", "八", "九"];
@@ -40,18 +10,12 @@ const BRANCHES: [&str; 12] = [
     "子", "丑", "寅", "卯", "辰", "巳", "午", "未", "申", "酉", "戌", "亥",
 ];
 
-const ZODIAC_HANS: [&str; 12] = [
+const ZODIAC: [&str; 12] = [
     "鼠", "牛", "虎", "兔", "龙", "蛇", "马", "羊", "猴", "鸡", "狗", "猪",
 ];
-const ZODIAC_HANT: [&str; 12] = [
-    "鼠", "牛", "虎", "兔", "龍", "蛇", "馬", "羊", "猴", "雞", "狗", "豬",
-];
 
-const LUNAR_MONTHS_HANS: [&str; 12] = [
+const LUNAR_MONTHS: [&str; 12] = [
     "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "腊月",
-];
-const LUNAR_MONTHS_HANT: [&str; 12] = [
-    "正月", "二月", "三月", "四月", "五月", "六月", "七月", "八月", "九月", "十月", "冬月", "臘月",
 ];
 const GREGORIAN_MONTHS: [&str; 12] = [
     "一月",
@@ -113,22 +77,12 @@ fn push_chinese_year(out: &mut Vec<u8>, year: u32) {
     }
 }
 
-fn push_lunar_month(out: &mut Vec<u8>, month: u8, is_leap: bool, locale: Locale) {
+fn push_lunar_month(out: &mut Vec<u8>, month: u8, is_leap: bool) {
     if is_leap {
-        push_str(
-            out,
-            match locale {
-                Locale::Simplified => "闰",
-                Locale::Traditional => "閏",
-            },
-        );
+        push_str(out, "闰");
     }
-    let names = match locale {
-        Locale::Simplified => &LUNAR_MONTHS_HANS,
-        Locale::Traditional => &LUNAR_MONTHS_HANT,
-    };
     if (1..=12).contains(&month) {
-        push_str(out, names[(month - 1) as usize]);
+        push_str(out, LUNAR_MONTHS[(month - 1) as usize]);
     }
 }
 
@@ -187,13 +141,9 @@ fn push_ganzhi_year(out: &mut Vec<u8>, year: u16) {
     push_str(out, BRANCHES[(index % 12) as usize]);
 }
 
-fn push_zodiac(out: &mut Vec<u8>, year: u16, locale: Locale) {
+fn push_zodiac(out: &mut Vec<u8>, year: u16) {
     let index = (((year as i64 - 4) % 12 + 12) % 12) as usize;
-    let names = match locale {
-        Locale::Simplified => &ZODIAC_HANS,
-        Locale::Traditional => &ZODIAC_HANT,
-    };
-    push_str(out, names[index]);
+    push_str(out, ZODIAC[index]);
 }
 
 fn moon_phase_index(day: u8) -> usize {
@@ -211,43 +161,32 @@ fn moon_phase_index(day: u8) -> usize {
     }
 }
 
-fn append_lunar_specifier(
-    out: &mut Vec<u8>,
-    spec: u8,
-    date: LunarDate,
-    locale: Locale,
-) -> Result<(), &'static str> {
+fn append_lunar_specifier(out: &mut Vec<u8>, spec: u8, date: LunarDate, day_number: i32) {
     match spec {
         b'Y' => push_chinese_year(out, date.year as u32),
         b'y' => push_arabic(out, date.year as u32),
-        b'M' => push_lunar_month(out, date.month, date.is_leap, locale),
+        b'M' => push_lunar_month(out, date.month, date.is_leap),
         b'm' => push_arabic(out, date.month as u32),
         b'L' => {
             if date.is_leap {
-                push_str(
-                    out,
-                    match locale {
-                        Locale::Simplified => "闰",
-                        Locale::Traditional => "閏",
-                    },
-                );
+                push_str(out, "闰");
             }
         }
         b'D' => push_lunar_day(out, date.day),
         b'd' => push_arabic(out, date.day as u32),
         b'G' => push_ganzhi_year(out, date.year),
-        b'Z' => push_zodiac(out, date.year, locale),
+        b'Z' => push_zodiac(out, date.year),
+        b'T' => {
+            if let Some(index) = solar_term_index(day_number) {
+                push_str(out, solar_term_name(index));
+            }
+        }
         b'P' => push_str(out, MOON_PHASES[moon_phase_index(date.day)]),
-        _ => return Err("unknown format specifier"),
+        _ => {}
     }
-    Ok(())
 }
 
-fn append_gregorian_specifier(
-    out: &mut Vec<u8>,
-    spec: u8,
-    day_number: i32,
-) -> Result<(), &'static str> {
+fn append_gregorian_specifier(out: &mut Vec<u8>, spec: u8, day_number: i32) {
     let (year, month, day) = civil_from_days(day_number);
     match spec {
         b'Y' => push_arabic(out, year as u32),
@@ -264,12 +203,9 @@ fn append_gregorian_specifier(
             let weekday = (day_number + 3).rem_euclid(7) as usize;
             push_str(out, WEEKDAYS[weekday]);
         }
-        _ => return Err("unknown format specifier"),
+        _ => {}
     }
-    Ok(())
 }
-
-const MAX_CONDITIONAL_DEPTH: usize = 5;
 
 enum Token<'a> {
     Literal(&'a [u8]),
@@ -277,13 +213,18 @@ enum Token<'a> {
     GregorianSpec(u8),
     Conditional {
         kind: u8,
-        true_branch: Vec<Token<'a>>,
-        false_branch: Vec<Token<'a>>,
+        true_branch: &'a [u8],
+        false_branch: &'a [u8],
     },
+    Throw,
 }
 
 fn is_conditional_delimiter(byte: u8) -> bool {
     matches!(byte, b'/' | b'|' | b'~' | b'@' | b'#' | b'^')
+}
+
+fn is_conditional_kind(kind: u8) -> bool {
+    matches!(kind, b'M' | b'D' | b'S' | b'B' | b'E' | b'T')
 }
 
 fn is_lunar_spec(spec: u8) -> bool {
@@ -297,185 +238,91 @@ fn is_gregorian_spec(spec: u8) -> bool {
     matches!(spec, b'Y' | b'C' | b'm' | b'M' | b'd' | b'D' | b'A')
 }
 
-/// Scan a syntactically valid conditional placeholder and return the position
-/// immediately after its trailing delimiter. Used to keep over-deeply nested
-/// conditionals as literal text without breaking outer branch delimiters.
-fn scan_conditional_end(format: &[u8], l_position: usize, depth: usize) -> Option<usize> {
-    if depth > 64 || l_position + 3 >= format.len() {
-        return None;
-    }
-    if format[l_position] != b'l' || format[l_position + 1] != b'b' {
-        return None;
-    }
-    let kind = format[l_position + 2];
-    let delimiter = format[l_position + 3];
-    if !matches!(kind, b'M' | b'D' | b'S' | b'B' | b'E' | b'T')
-        || !is_conditional_delimiter(delimiter)
-    {
-        return None;
-    }
-    let mut cursor = l_position + 4;
-    for _ in 0..2 {
-        loop {
-            if cursor >= format.len() {
-                return None;
-            }
-            if format[cursor] == delimiter {
-                cursor += 1;
-                break;
-            }
-            if format[cursor] == b'%'
-                && cursor + 2 < format.len()
-                && format[cursor + 1] == b'l'
-                && format[cursor + 2] == b'b'
-            {
-                if let Some(end) = scan_conditional_end(format, cursor + 1, depth + 1) {
-                    cursor = end;
-                    continue;
-                }
-            }
-            cursor += 1;
-        }
-    }
-    Some(cursor)
-}
-
-/// Parse a format string into tokens. Invalid format fragments are kept as literal text.
-fn parse_sequence<'a>(
-    format: &'a [u8],
-    position: &mut usize,
-    stop: Option<u8>,
-    depth: usize,
-) -> Vec<Token<'a>> {
+/// Parse a format string into a flat token list in a single non-recursive pass.
+/// Conditional branches are literal slices (never parsed for placeholders), and
+/// invalid fragments emit their leading `%` as literal text so scanning continues.
+fn parse_tokens(format: &[u8]) -> Vec<Token<'_>> {
     let mut tokens = Vec::new();
-    while *position < format.len() {
-        if stop.is_some_and(|delimiter| format[*position] == delimiter) {
+    let mut position = 0usize;
+
+    while position < format.len() {
+        if format[position] != b'%' {
+            let start = position;
+            while position < format.len() && format[position] != b'%' {
+                position += 1;
+            }
+            tokens.push(Token::Literal(&format[start..position]));
+            continue;
+        }
+
+        let start = position;
+        if start + 1 >= format.len() {
+            tokens.push(Token::Literal(&format[start..start + 1]));
             break;
         }
-        if format[*position] != b'%' {
-            let start = *position;
-            while *position < format.len()
-                && format[*position] != b'%'
-                && !stop.is_some_and(|delimiter| format[*position] == delimiter)
-            {
-                *position += 1;
-            }
-            tokens.push(Token::Literal(&format[start..*position]));
-            continue;
-        }
 
-        let start = *position;
-        *position += 1;
-        if *position >= format.len() {
+        let next = format[start + 1];
+        if next == b'%' {
             tokens.push(Token::Literal(&format[start..start + 1]));
+            position = start + 2;
             continue;
         }
 
-        let prefix = format[*position];
-        if prefix == b'%' {
-            tokens.push(Token::Literal(&format[start..start + 1]));
-            *position += 1;
+        if format[start + 1..].starts_with(b"throw") {
+            tokens.push(Token::Throw);
+            position = start + 6;
             continue;
         }
 
-        if prefix == b'l' || prefix == b'g' {
-            if *position + 1 < format.len() {
-                let spec = format[*position + 1];
-                if prefix == b'l' && spec == b'b' {
-                    if *position + 3 < format.len() {
-                        let kind = format[*position + 2];
-                        let delimiter = format[*position + 3];
-                        if matches!(kind, b'M' | b'D' | b'S' | b'B' | b'E' | b'T')
-                            && is_conditional_delimiter(delimiter)
-                        {
-                            if depth >= MAX_CONDITIONAL_DEPTH {
-                                if let Some(end) = scan_conditional_end(format, *position, 0) {
-                                    tokens.push(Token::Literal(&format[start..end]));
-                                    *position = end;
-                                    continue;
-                                }
-                            } else {
-                                let mut cursor = *position + 4;
-                                let true_branch =
-                                    parse_sequence(format, &mut cursor, Some(delimiter), depth + 1);
-                                if cursor < format.len() && format[cursor] == delimiter {
-                                    cursor += 1;
-                                    let false_branch = parse_sequence(
-                                        format,
-                                        &mut cursor,
-                                        Some(delimiter),
-                                        depth + 1,
-                                    );
-                                    if cursor < format.len() && format[cursor] == delimiter {
-                                        cursor += 1;
-                                        tokens.push(Token::Conditional {
-                                            kind,
-                                            true_branch,
-                                            false_branch,
-                                        });
-                                        *position = cursor;
-                                        continue;
-                                    }
-                                }
-                            }
-                        }
+        if next == b'l' && start + 4 < format.len() && format[start + 2] == b'b' {
+            let kind = format[start + 3];
+            let delimiter = format[start + 4];
+            if is_conditional_kind(kind) && is_conditional_delimiter(delimiter) {
+                let rest_start = start + 5;
+                let rest = &format[rest_start..];
+                if let Some(first_end) = rest.iter().position(|&b| b == delimiter) {
+                    let second_start = rest_start + first_end + 1;
+                    let rest2 = &format[second_start..];
+                    if let Some(second_end) = rest2.iter().position(|&b| b == delimiter) {
+                        tokens.push(Token::Conditional {
+                            kind,
+                            true_branch: &format[rest_start..rest_start + first_end],
+                            false_branch: &rest2[..second_end],
+                        });
+                        position = second_start + second_end + 1;
+                        continue;
                     }
-                    tokens.push(Token::Literal(&format[start..start + 1]));
-                    *position = start + 1;
-                    continue;
                 }
-                if prefix == b'l' && is_lunar_spec(spec) {
-                    tokens.push(Token::LunarSpec(spec));
-                    *position += 2;
-                    continue;
-                }
-                if prefix == b'g' && is_gregorian_spec(spec) {
-                    tokens.push(Token::GregorianSpec(spec));
-                    *position += 2;
-                    continue;
-                }
+            }
+        }
+
+        if (next == b'l' || next == b'g') && start + 2 < format.len() {
+            let spec = format[start + 2];
+            if next == b'l' && is_lunar_spec(spec) {
+                tokens.push(Token::LunarSpec(spec));
+                position = start + 3;
+                continue;
+            }
+            if next == b'g' && is_gregorian_spec(spec) {
+                tokens.push(Token::GregorianSpec(spec));
+                position = start + 3;
+                continue;
             }
         }
 
         tokens.push(Token::Literal(&format[start..start + 1]));
-        *position = start + 1;
+        position = start + 1;
     }
+
     tokens
 }
 
-fn resolve_gregorian_day(date: LunarDate, cache: &mut Option<i32>) -> Result<i32, &'static str> {
-    if let Some(day_number) = *cache {
-        return Ok(day_number);
-    }
-    let day_number = to_gregorian(date.year, date.month, date.day, date.is_leap)?;
-    *cache = Some(day_number);
-    Ok(day_number)
-}
-
-fn render_tokens(
-    tokens: &[Token],
-    date: LunarDate,
-    locale: Locale,
-    gregorian_day: &mut Option<i32>,
-    out: &mut Vec<u8>,
-) -> Result<(), &'static str> {
+fn render_tokens(tokens: &[Token], date: LunarDate, day_number: i32, out: &mut Vec<u8>) {
     for token in tokens {
         match token {
             Token::Literal(bytes) => out.extend_from_slice(bytes),
-            Token::LunarSpec(b'T') => {
-                let day_number = resolve_gregorian_day(date, gregorian_day)?;
-                if let Some(term_index) = solar_term_index(day_number) {
-                    push_str(
-                        out,
-                        solar_term_name(term_index, locale == Locale::Traditional),
-                    );
-                }
-            }
-            Token::LunarSpec(spec) => append_lunar_specifier(out, *spec, date, locale)?,
-            Token::GregorianSpec(spec) => {
-                let day_number = resolve_gregorian_day(date, gregorian_day)?;
-                append_gregorian_specifier(out, *spec, day_number)?;
-            }
+            Token::LunarSpec(spec) => append_lunar_specifier(out, *spec, date, day_number),
+            Token::GregorianSpec(spec) => append_gregorian_specifier(out, *spec, day_number),
             Token::Conditional {
                 kind,
                 true_branch,
@@ -487,135 +334,81 @@ fn render_tokens(
                     b'S' => date.is_solar_term_uncertain,
                     b'B' => date.day == 1,
                     b'E' => date.day == if date.is_big_month { 30 } else { 29 },
-                    b'T' => {
-                        let day_number = resolve_gregorian_day(date, gregorian_day)?;
-                        solar_term_index(day_number).is_some()
-                    }
+                    b'T' => solar_term_index(day_number).is_some(),
                     _ => false,
                 };
-                let branch = if condition { true_branch } else { false_branch };
-                render_tokens(branch, date, locale, gregorian_day, out)?;
+                out.extend_from_slice(if condition { true_branch } else { false_branch });
             }
+            Token::Throw => {}
         }
     }
-    Ok(())
 }
 
-/// Format a lunar date into a UTF-8 byte string.
-///
-/// Supported specifiers use a calendar prefix: `%l...` for lunar fields and
-/// `%g...` for Gregorian fields. `%%` emits a literal percent sign. A leading
-/// `%zh-Hans` or `%zh-Hant` selects the script and is removed from the output;
-/// occurrences elsewhere are treated as literal text. Invalid format fragments
-/// are emitted as literal text.
-pub fn format_lunar(date: LunarDate, format: &[u8], out: &mut Vec<u8>) -> Result<(), &'static str> {
-    let (locale, format) = resolve_locale(format);
-    format_lunar_with_locale(date, format, locale, out)
+/// Format a lunar date into Simplified Chinese text. `day_number` is the
+/// corresponding Gregorian Date32 day number (days since 1970-01-01).
+/// `%throw` renders as an empty string; `%%` emits a literal percent sign.
+/// Invalid format fragments are emitted as literal text.
+pub fn format_lunar(date: LunarDate, day_number: i32, format: &[u8], out: &mut Vec<u8>) {
+    let tokens = parse_tokens(format);
+    render_tokens(&tokens, date, day_number, out);
 }
 
-pub(crate) fn format_lunar_with_locale(
-    date: LunarDate,
-    format: &[u8],
-    locale: Locale,
-    out: &mut Vec<u8>,
-) -> Result<(), &'static str> {
-    validate_lunar(date.year, date.month, date.day, date.is_leap)?;
-    let mut position = 0usize;
-    let tokens = parse_sequence(format, &mut position, None, 0);
-    let mut gregorian_day = None;
-    render_tokens(&tokens, date, locale, &mut gregorian_day, out)
+/// Return true when `format` contains a top-level `%throw` placeholder.
+/// Escaped `%%throw` and `%throw` inside conditional branch text do not count.
+pub fn has_throw(format: &[u8]) -> bool {
+    parse_tokens(format)
+        .iter()
+        .any(|token| matches!(token, Token::Throw))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::lunar::{days_from_civil, to_lunar};
 
-    fn lunar(year: u16, month: u8, day: u8, is_leap: bool) -> LunarDate {
-        LunarDate {
-            year,
-            month,
-            day,
-            is_leap,
-            is_lunar_uncertain: false,
-            is_solar_term_uncertain: false,
-            is_big_month: false,
-        }
-    }
-
-    fn fmt(date: LunarDate, format: &str, locale: Locale) -> String {
+    fn fmt(date: LunarDate, day_number: i32, format: &str) -> String {
         let mut out = Vec::new();
-        format_lunar_with_locale(date, format.as_bytes(), locale, &mut out).unwrap();
+        format_lunar(date, day_number, format.as_bytes(), &mut out);
         String::from_utf8(out).unwrap()
     }
 
-    fn fmt_public(date: LunarDate, format: &str) -> String {
-        let mut out = Vec::new();
-        format_lunar(date, format.as_bytes(), &mut out).unwrap();
-        String::from_utf8(out).unwrap()
+    fn fmt_at(year: i32, month: u32, day: u32, format: &str) -> String {
+        let day_number = days_from_civil(year, month, day);
+        let date = to_lunar(day_number).unwrap();
+        fmt(date, day_number, format)
     }
 
     #[test]
     fn basic_formats() {
-        let date = lunar(2025, 1, 1, false);
+        assert_eq!(fmt_at(2025, 1, 29, "%lY年%lM%lD"), "二〇二五年正月初一");
         assert_eq!(
-            fmt(date, "%lY年%lM%lD", Locale::Simplified),
-            "二〇二五年正月初一"
-        );
-        assert_eq!(
-            fmt(date, "%lG年(%lZ) %lM%lD", Locale::Simplified),
+            fmt_at(2025, 1, 29, "%lG年(%lZ) %lM%lD"),
             "乙巳年(蛇) 正月初一"
         );
-        assert_eq!(fmt(date, "%ly-%lm-%ld", Locale::Simplified), "2025-1-1");
-        assert_eq!(fmt(date, "%gY-%gm-%gd", Locale::Simplified), "2025-1-29");
-        assert_eq!(
-            fmt(date, "%gC年%gM%gD", Locale::Simplified),
-            "二〇二五年一月二十九日"
-        );
-        assert_eq!(fmt(date, "%lY%%", Locale::Simplified), "二〇二五%");
-        assert_eq!(
-            fmt(date, "%gY-%gm-%gd %gA", Locale::Simplified),
-            "2025-1-29 星期三"
-        );
+        assert_eq!(fmt_at(2025, 1, 29, "%ly-%lm-%ld"), "2025-1-1");
+        assert_eq!(fmt_at(2025, 1, 29, "%gY-%gm-%gd"), "2025-1-29");
+        assert_eq!(fmt_at(2025, 1, 29, "%gC年%gM%gD"), "二〇二五年一月二十九日");
+        assert_eq!(fmt_at(2025, 1, 29, "%lY%%"), "二〇二五%");
+        assert_eq!(fmt_at(2025, 1, 29, "%gY-%gm-%gd %gA"), "2025-1-29 星期三");
     }
 
     #[test]
-    fn leap_month_and_traditional() {
-        let date = lunar(2023, 2, 1, true);
-        assert_eq!(
-            fmt(date, "%lY年%lM%lD", Locale::Simplified),
-            "二〇二三年闰二月初一"
-        );
-        assert_eq!(
-            fmt(date, "%lY年%lM%lD", Locale::Traditional),
-            "二〇二三年閏二月初一"
-        );
-        assert_eq!(fmt(date, "%lL|%lm", Locale::Traditional), "閏|2");
-
-        let twelfth = lunar(2023, 12, 30, false);
-        assert_eq!(fmt(twelfth, "%lM%lD", Locale::Simplified), "腊月三十");
-        assert_eq!(fmt(twelfth, "%lM%lD", Locale::Traditional), "臘月三十");
-
-        assert_eq!(
-            fmt(lunar(2024, 1, 1, false), "%lZ", Locale::Simplified),
-            "龙"
-        );
-        assert_eq!(
-            fmt(lunar(2024, 1, 1, false), "%lZ", Locale::Traditional),
-            "龍"
-        );
+    fn leap_month_and_month_names() {
+        assert_eq!(fmt_at(2023, 3, 22, "%lY年%lM%lD"), "二〇二三年闰二月初一");
+        assert_eq!(fmt_at(2023, 3, 22, "%lL|%lm"), "闰|2");
+        assert_eq!(fmt_at(2024, 2, 9, "%lM%lD"), "腊月三十");
+        assert_eq!(fmt_at(2023, 1, 22, "%lZ"), "兔");
+        assert_eq!(fmt_at(2024, 2, 10, "%lZ"), "龙");
     }
 
     #[test]
     fn solar_term_format() {
-        let lichun = lunar(2025, 1, 6, false);
         assert_eq!(
-            fmt(lichun, "%lY年%lM%lD %lT", Locale::Simplified),
+            fmt_at(2025, 2, 3, "%lY年%lM%lD %lT"),
             "二〇二五年正月初六 立春"
         );
-        let jingzhe = lunar(2025, 2, 6, false);
-        assert_eq!(fmt(jingzhe, "%lT", Locale::Simplified), "惊蛰");
-        assert_eq!(fmt(jingzhe, "%lT", Locale::Traditional), "驚蟄");
-        assert_eq!(fmt(lunar(2025, 1, 1, false), "%lT", Locale::Simplified), "");
+        assert_eq!(fmt_at(2025, 3, 5, "%lT"), "惊蛰");
+        assert_eq!(fmt_at(2025, 1, 29, "%lT"), "");
     }
 
     #[test]
@@ -630,215 +423,135 @@ mod tests {
             (2025, 2, 2, "星期日"),
         ];
         for (year, month, day, name) in expected {
-            let lunar_date = crate::lunar::to_lunar(crate::lunar::days_from_civil(
-                year,
-                month as u32,
-                day as u32,
-            ))
-            .unwrap();
-            assert_eq!(fmt_public(lunar_date, "%gA"), name);
+            assert_eq!(fmt_at(year, month, day, "%gA"), name);
         }
-    }
-
-    #[test]
-    fn nested_conditional_variants() {
-        let mut date = lunar(2057, 9, 1, false);
-        date.is_big_month = true;
-        date.is_lunar_uncertain = true;
-        // Outer delimiter '/' and inner delimiter '|'.
-        assert_eq!(
-            fmt(date, "%lbM/%lbD|是|否|/不是/", Locale::Simplified),
-            "是"
-        );
-        date.is_lunar_uncertain = false;
-        assert_eq!(
-            fmt(date, "%lbM/%lbD|是|否|/不是/", Locale::Simplified),
-            "否"
-        );
-        // Nested conditional in the false branch.
-        let mut small = lunar(2023, 3, 22, false);
-        small.is_big_month = false;
-        assert_eq!(fmt(small, "%lbM/大/%lbD/是/否//", Locale::Simplified), "否");
-        // Nested solar term condition.
-        let mut term_date = lunar(2025, 1, 6, false);
-        term_date.is_big_month = true;
-        assert_eq!(
-            fmt(term_date, "%lbM/%lbT/节气///大/", Locale::Simplified),
-            "节气"
-        );
     }
 
     #[test]
     fn moon_phase_formats() {
         let expected = [
-            (1, "🌑"),
-            (2, "🌒"),
-            (6, "🌒"),
-            (7, "🌓"),
-            (8, "🌓"),
-            (9, "🌔"),
-            (15, "🌕"),
-            (16, "🌕"),
-            (17, "🌖"),
-            (22, "🌗"),
-            (23, "🌗"),
-            (24, "🌘"),
-            (29, "🌘"),
-            (30, "🌑"),
+            (2025, 1, 29, "🌑"),
+            (2025, 1, 30, "🌒"),
+            (2025, 2, 4, "🌓"),
+            (2025, 2, 12, "🌕"),
+            (2025, 2, 19, "🌗"),
+            (2025, 2, 26, "🌘"),
+            (2025, 2, 27, "🌑"),
         ];
-        for (day, phase) in expected {
-            assert_eq!(
-                fmt(lunar(2025, 1, day, false), "%lP", Locale::Simplified),
-                phase
-            );
+        for (year, month, day, phase) in expected {
+            assert_eq!(fmt_at(year, month, day, "%lP"), phase);
         }
     }
 
     #[test]
     fn day_names() {
         let expected = [
-            (1, "初一"),
-            (10, "初十"),
-            (11, "十一"),
-            (19, "十九"),
-            (20, "二十"),
-            (21, "廿一"),
-            (29, "廿九"),
-            (30, "三十"),
+            (2025, 1, 29, "初一"),
+            (2025, 2, 7, "初十"),
+            (2025, 2, 8, "十一"),
+            (2025, 2, 17, "二十"),
+            (2025, 2, 18, "廿一"),
+            (2025, 2, 26, "廿九"),
+            (2025, 2, 27, "三十"),
         ];
-        for (day, name) in expected {
-            assert_eq!(
-                fmt(lunar(2025, 1, day, false), "%lD", Locale::Simplified),
-                name
-            );
+        for (year, month, day, name) in expected {
+            assert_eq!(fmt_at(year, month, day, "%lD"), name);
         }
     }
 
     #[test]
     fn gregorian_month_day() {
-        let date = lunar(2024, 12, 1, false);
-        assert_eq!(fmt(date, "%gY-%gm-%gd", Locale::Simplified), "2024-12-31");
-        let date2 = lunar(2024, 1, 1, false);
-        assert_eq!(
-            fmt(date2, "%gC年%gM%gD", Locale::Simplified),
-            "二〇二四年二月十日"
-        );
+        assert_eq!(fmt_at(2024, 12, 31, "%gY-%gm-%gd"), "2024-12-31");
+        assert_eq!(fmt_at(2024, 2, 10, "%gC年%gM%gD"), "二〇二四年二月十日");
     }
 
     #[test]
     fn conditional_formats() {
-        let mut date = lunar(2025, 1, 1, false);
-        date.is_big_month = true;
         assert_eq!(
-            fmt(date, "%lY年%lM%lD %lbM/大月/小月/", Locale::Simplified),
+            fmt_at(2025, 1, 29, "%lY年%lM%lD %lbM/大月/小月/"),
             "二〇二五年正月初一 大月"
         );
-        assert_eq!(fmt(date, "%lbM/%lM大/%lM小/", Locale::Simplified), "正月大");
-        date.is_big_month = false;
-        assert_eq!(fmt(date, "%lbM/大月/小月/", Locale::Simplified), "小月");
-        assert_eq!(fmt(date, "%lbM/%lM大/%lM小/", Locale::Simplified), "正月小");
+        assert_eq!(fmt_at(2023, 3, 22, "%lbM/大月/小月/"), "小月");
 
-        let mut date = lunar(2057, 9, 1, false);
-        date.is_lunar_uncertain = true;
         assert_eq!(
-            fmt(date, "%lY年%lM%lD%lbD/不确定//", Locale::Simplified),
+            fmt_at(2057, 9, 28, "%lY年%lM%lD%lbD/不确定//"),
             "二〇五七年九月初一不确定"
         );
-        date.is_lunar_uncertain = false;
-        assert_eq!(fmt(date, "%lbD/不确定//", Locale::Simplified), "");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbD/不确定//"), "");
+        assert_eq!(fmt_at(2051, 3, 20, "%lbS/可能是//"), "可能是");
+        assert_eq!(fmt_at(2025, 3, 20, "%lbS/可能是//"), "");
 
-        let mut date = lunar(2051, 2, 8, false);
-        date.is_solar_term_uncertain = true;
-        assert_eq!(fmt(date, "%lbS/可能是//", Locale::Simplified), "可能是");
-        date.is_solar_term_uncertain = false;
-        assert_eq!(fmt(date, "%lbS/可能是//", Locale::Simplified), "");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbB/月初//"), "月初");
+        assert_eq!(fmt_at(2025, 1, 30, "%lbB/月初//"), "");
+        assert_eq!(fmt_at(2025, 2, 27, "%lbE/月末//"), "月末");
+        assert_eq!(fmt_at(2025, 2, 26, "%lbE/月末//"), "");
 
-        let mut date = lunar(2025, 1, 1, false);
-        date.is_big_month = true;
-        assert_eq!(fmt(date, "%lbB/月初//", Locale::Simplified), "月初");
-        assert_eq!(fmt(date, "%lbE/月末//", Locale::Simplified), "");
+        assert_eq!(fmt_at(2025, 2, 3, "%lbT/节气//"), "节气");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbT/节气//"), "");
 
-        let mut last_day = lunar(2025, 1, 30, false);
-        last_day.is_big_month = true;
-        assert_eq!(fmt(last_day, "%lbB/月初//", Locale::Simplified), "");
-        assert_eq!(fmt(last_day, "%lbE/月末//", Locale::Simplified), "月末");
-
-        let mut small_last = lunar(2023, 2, 29, false);
-        small_last.is_leap = true;
-        small_last.is_big_month = false;
-        assert_eq!(fmt(small_last, "%lbE/月末//", Locale::Simplified), "月末");
-
-        let feb3 = lunar(2025, 1, 6, false);
-        // Lunar 2025-01-06 corresponds to 2025-02-03, which is 立春.
-        assert_eq!(fmt(feb3, "%lbT/节气//", Locale::Simplified), "节气");
-        let non_term = lunar(2025, 1, 1, false);
-        assert_eq!(fmt(non_term, "%lbT/节气//", Locale::Simplified), "");
-
-        let mut date = lunar(2025, 1, 1, false);
-        date.is_big_month = true;
         for delimiter in ['/', '|', '~', '@', '#', '^'] {
             let format = format!("%lbM{}大月{}小月{}", delimiter, delimiter, delimiter);
-            assert_eq!(fmt(date, &format, Locale::Simplified), "大月");
+            assert_eq!(fmt_at(2025, 1, 29, &format), "大月");
         }
     }
 
     #[test]
-    fn nested_conditional_formats() {
-        let mut date = lunar(2025, 1, 1, false);
-        date.is_big_month = true;
-        date.is_lunar_uncertain = false;
+    fn conditional_branches_are_literal() {
+        // Branch text is never parsed for placeholders or nested conditionals.
+        assert_eq!(fmt_at(2025, 1, 29, "%lbM/%lM大/%lM小/"), "%lM大");
+        assert_eq!(fmt_at(2023, 3, 22, "%lbM/%lM大/%lM小/"), "%lM小");
+        assert_eq!(fmt_at(2025, 1, 29, "%lM%lbM/大/小/"), "正月大");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbM/%lbD|是|否|/不是/"), "%lbD|是|否|");
+        assert!(!has_throw(b"%lbD/%throw//"));
+        assert_eq!(fmt_at(2057, 9, 28, "%lbD/%throw//"), "%throw");
+        assert!(!has_throw(b"%lbD/A/%throw/"));
+        assert_eq!(fmt_at(2025, 1, 29, "%lbD/A/%throw/"), "%throw");
+    }
 
-        // Two levels: outer %lbS (solar term uncertain = true), inner %lbM.
-        date.is_solar_term_uncertain = true;
-        let nested = "%lbS/%lbM/%lM大/%lM小//N/";
-        assert_eq!(fmt(date, nested, Locale::Simplified), "正月大");
-        date.is_big_month = false;
-        assert_eq!(fmt(date, nested, Locale::Simplified), "正月小");
-        date.is_solar_term_uncertain = false;
-        date.is_big_month = true;
-        assert_eq!(fmt(date, nested, Locale::Simplified), "N");
+    #[test]
+    fn incomplete_conditional_does_not_swallow_later_specifiers() {
+        // %lbM/ fails (only one more '/'), %lbT|X|Y/| is still parsed successfully.
+        // For %lbT, true branch is "X" and false branch is "Y/".
+        assert_eq!(fmt_at(2025, 2, 3, "%lbM/A%lbT|X|Y/|"), "%lbM/AX");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbM/A%lbT|X|Y/|"), "%lbM/AY/");
 
-        // Five nesting levels are allowed.
-        let mut format = String::from("%lM");
-        for _ in 0..5 {
-            format = format!("%lbM/{format}//");
-        }
-        date.is_big_month = true;
-        assert_eq!(fmt(date, &format, Locale::Simplified), "正月");
-
-        // The sixth nested level becomes literal text.
-        let format_six = format!("%lbM/{format}//");
-        assert_eq!(fmt(date, &format_six, Locale::Simplified), "%lbM/%lM//");
+        // A long run of conditionals must finish quickly without exponential backtracking.
+        let mut s = "%lbM/".repeat(200);
+        s.push_str("%lM");
+        let out = fmt_at(2025, 1, 29, &s);
+        assert!(out.ends_with("正月"));
+        assert!(out.starts_with("%lbM"));
     }
 
     #[test]
     fn invalid_formats_are_literal() {
-        let date = lunar(2025, 1, 1, false);
-        assert_eq!(fmt(date, "%l", Locale::Simplified), "%l");
-        assert_eq!(fmt(date, "%x", Locale::Simplified), "%x");
-        assert_eq!(fmt(date, "%lX", Locale::Simplified), "%lX");
-        assert_eq!(fmt(date, "%lbM", Locale::Simplified), "%lbM");
+        assert_eq!(fmt_at(2025, 1, 29, "%l"), "%l");
+        assert_eq!(fmt_at(2025, 1, 29, "%x"), "%x");
+        assert_eq!(fmt_at(2025, 1, 29, "%lX"), "%lX");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbM"), "%lbM");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbM?大月?小月?"), "%lbM?大月?小月?");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbM/大月/小月"), "%lbM/大月/小月");
+        assert_eq!(fmt_at(2025, 1, 29, "a%x b%%"), "a%x b%");
+        assert_eq!(fmt_at(2025, 1, 29, "%lbM?%lY?"), "%lbM?二〇二五?");
+    }
+
+    #[test]
+    fn throw_marker_rules() {
         assert_eq!(
-            fmt(date, "%lbM?大月?小月?", Locale::Simplified),
-            "%lbM?大月?小月?"
-        );
-        assert_eq!(
-            fmt(date, "%lbM!大月!小月!", Locale::Simplified),
-            "%lbM!大月!小月!"
-        );
-        assert_eq!(
-            fmt(date, "%lbM/大月/小月", Locale::Simplified),
-            "%lbM/大月/小月"
-        );
-        assert_eq!(fmt(date, "a%x b%%", Locale::Simplified), "a%x b%");
-        assert_eq!(
-            fmt_public(date, "%zh-Hans%lY年%lM%lD"),
+            fmt_at(2025, 1, 29, "%lY年%lM%lD%throw"),
             "二〇二五年正月初一"
         );
-        assert_eq!(fmt_public(date, "%zh-Hant%lM"), "正月");
-        assert_eq!(fmt_public(lunar(2023, 12, 1, false), "%zh-Hant%lM"), "臘月");
-        assert_eq!(fmt_public(date, "%lY%zh-Hant%lM"), "二〇二五%zh-Hant正月");
-        assert_eq!(fmt_public(date, "%zh-Hans"), "");
-        assert_eq!(fmt_public(date, "%lY%zh-Hans"), "二〇二五%zh-Hans");
+        assert_eq!(fmt_at(2025, 1, 29, "%%throw"), "%throw");
+        assert_eq!(fmt_at(2025, 1, 29, "%%%throw"), "%");
+
+        assert!(has_throw(b"%throw"));
+        assert!(has_throw(b"%lY%throw"));
+        assert!(has_throw(b"%%%throw"));
+        assert!(!has_throw(b"%%throw"));
+        assert!(!has_throw(b"%lY%%throw"));
+        assert!(!has_throw(b"%thro"));
+        // "%throw" is a 6-byte specifier: "%throws" is Throw followed by literal 's'.
+        assert!(has_throw(b"%throws"));
+        assert_eq!(fmt_at(2025, 1, 29, "%throws"), "s");
     }
 }

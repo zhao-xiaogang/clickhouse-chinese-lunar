@@ -1,0 +1,40 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust with wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: rustfmt
+
+      - name: Install Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Check Rust formatting
+        run: cargo fmt --check
+
+      - name: Run Rust unit tests
+        run: cargo test
+
+      - name: Build WASM and run ABI tests
+        run: |
+          cargo build --release --target wasm32-unknown-unknown
+          node tests/wasm_abi_test.js
+
+      - name: Check Python generator syntax
+        run: python3 -c "import ast; ast.parse(open('tools/generate_table.py', encoding='utf-8').read())"
